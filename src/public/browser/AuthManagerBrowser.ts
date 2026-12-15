@@ -15,6 +15,7 @@ import { BeginAuthSessionParams } from "../../private/model/BeginAuthSessionPara
 import { AuthSessionConfigAuto } from "../../private/model/AuthSessionConfigAuto";
 import { AuthSessionConfig } from "../../private/model/AuthSessionConfig";
 import { UrlRewriteRule } from "../../private/model/UrlRewriteRule";
+import { AccountIdUtils } from "../../private/AccountIdUtils";
 
 export type { AuthSwConfigEntryDto } from "../../private/dtos/AuthSwConfigEntryDto";
 export type { AuthSwHeaderDto } from "../../private/dtos/AuthSwHeaderDto";
@@ -400,7 +401,7 @@ class AuthManagerImpl implements AuthManagerInterface {
       }
       ids.add(config.authConfigId);
 
-      if (isV2 && !this.isValidAccountId(config.accountId)) {
+      if (isV2 && !AccountIdUtils.isValid(config.accountId)) {
         throw new Error(`Invalid Bytescale account ID: '${String(config.accountId)}'.`);
       }
       if (config.cdnUrl !== undefined && typeof config.cdnUrl !== "string") {
@@ -512,10 +513,6 @@ class AuthManagerImpl implements AuthManagerInterface {
 
   private isV2Params(params: BeginAuthSessionParams): params is BeginAuthSessionParamsV2 {
     return typeof (params as BeginAuthSessionParamsV2).authConfigs === "function";
-  }
-
-  private isValidAccountId(accountId: unknown): accountId is string {
-    return typeof accountId === "string" && /^[1-9A-HJ-NP-Za-km-z]{7}$/.test(accountId);
   }
 
   private shouldSetCookie(session: AuthSession, config: AuthSessionConfig): boolean {

@@ -1,6 +1,51 @@
 import { UrlBuilder } from "../src/public/shared";
 
 describe("UrlBuilder", () => {
+  test.each(["", "1234ab", "1234abcd", "1234ab0", "1234/bc"])("rejects invalid account ID %j", accountId => {
+    expect(() => UrlBuilder.url({ accountId, filePath: "/example.jpg" })).toThrow("valid Bytescale account ID");
+  });
+
+  test("requires an absolute file path", () => {
+    expect(() => UrlBuilder.url({ accountId: "1234abc", filePath: "example.jpg" })).toThrow("must begin with a '/'");
+  });
+
+  test.each(["/.", "/..", "/photos/./example.jpg", "/photos/.."])("rejects a dot segment in %j", filePath => {
+    expect(() => UrlBuilder.url({ accountId: "1234abc", filePath })).toThrow("must not contain '.' or '..' segments");
+  });
+
+  test.each([
+    { transformation: "image" } as const,
+    { transformation: "preset", transformationPreset: "thumbnail" } as const
+  ])("rejects a dot segment for transformation $transformation", options => {
+    expect(() => UrlBuilder.url({ accountId: "1234abc", filePath: "/photos/.", options })).toThrow(
+      "must not contain '.' or '..' segments"
+    );
+  });
+
+  test.each([".", "%2E", "thumbnail/preview"])("rejects an invalid preset name %j", transformationPreset => {
+    expect(() =>
+      UrlBuilder.url({
+        accountId: "1234abc",
+        filePath: "/example.jpg",
+        options: { transformation: "preset", transformationPreset }
+      })
+    ).toThrow("valid Bytescale delivery method or preset name");
+  });
+
+  test("preserves literal dots and percent text in file names on a custom CDN", () => {
+    expect(
+      UrlBuilder.url({
+        accountId: "1Abcijk",
+        filePath: "/.hidden//%2e/report..v2!.jpg",
+        options: {
+          cdnUrl: "https://cdn.example.com/assets",
+          transformation: "preset",
+          transformationPreset: "large.v2"
+        }
+      })
+    ).toBe("https://cdn.example.com/assets/1Abcijk/large.v2/.hidden//%252e/report..v2%21.jpg");
+  });
+
   test("raw file without params", () => {
     const actual = UrlBuilder.url({ accountId: "1234abc", filePath: "/example.jpg" });
     const expected = "https://upcdn.io/1234abc/raw/example.jpg";

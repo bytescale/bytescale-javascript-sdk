@@ -9,14 +9,14 @@ export type KeyValuePair = [string, string];
 
 export interface UrlBuilderParams {
   /**
-   * The account that manages the file.
+   * The seven-character Bytescale account ID that manages the file.
    */
   accountId: string;
 
   /**
    * The file to download.
    *
-   * Must begin with: "/"
+   * Must begin with "/" and cannot contain "." or ".." path segments.
    */
   filePath: string;
 

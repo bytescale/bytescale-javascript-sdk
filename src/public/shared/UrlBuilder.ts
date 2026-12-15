@@ -10,6 +10,7 @@ import {
 import { BytescaleApiClientConfigUtils, encodeBytescaleQuerystringKVP } from "./generated";
 import { isDefinedEntry } from "../../private/TypeUtils";
 import { FilePathUtils } from "../../private/FilePathUtils";
+import { AccountIdUtils } from "../../private/AccountIdUtils";
 
 export class UrlBuilder {
   /**
@@ -56,10 +57,30 @@ export class UrlBuilder {
     return this.addQueryParams(baseUrl, [...transParams, ...commonParams, ...transCommonParams]);
   }
 
-  private static getBaseUrl(params: UrlBuilderParams, prefix: string): string {
+  private static getBaseUrl(params: UrlBuilderParams, deliveryMethod: string): string {
+    const { accountId, filePath } = params;
+    if (!AccountIdUtils.isValid(accountId)) {
+      throw new Error("The 'accountId' parameter must be a valid Bytescale account ID.");
+    }
+    if (typeof filePath !== "string" || !filePath.startsWith("/")) {
+      throw new Error("The 'filePath' parameter must begin with a '/' character.");
+    }
+    if (filePath.split("/").some(segment => segment === "." || segment === "..")) {
+      throw new Error("The 'filePath' parameter must not contain '.' or '..' segments.");
+    }
+
+    // Match the CDN's delivery method syntax and reject encoded dots that browsers resolve as path segments.
+    if (
+      typeof deliveryMethod !== "string" ||
+      !/^[a-zA-Z0-9_+=@~;%-][a-zA-Z0-9_.+=@~;%-]*$/.test(deliveryMethod) ||
+      /^\.\.?$/.test(deliveryMethod.replace(/%2e/gi, "."))
+    ) {
+      throw new Error("The transformation must be a valid Bytescale delivery method or preset name.");
+    }
+
     const cdnUrl = params.options?.cdnUrl ?? BytescaleApiClientConfigUtils.defaultCdnUrl;
-    const filePathEncoded = FilePathUtils.encodeFilePath(params.filePath);
-    return `${cdnUrl}/${params.accountId}/${prefix}${filePathEncoded}`;
+    const filePathEncoded = FilePathUtils.encodeFilePath(filePath);
+    return `${cdnUrl}/${accountId}/${deliveryMethod}${filePathEncoded}`;
   }
 
   private static getCommonTransformationQueryParams(trans: UrlBuilderTransformationOptions): KeyValuePair[] {
