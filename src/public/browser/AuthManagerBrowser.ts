@@ -16,6 +16,7 @@ import { AuthSessionConfigAuto } from "../../private/model/AuthSessionConfigAuto
 import { AuthSessionConfig } from "../../private/model/AuthSessionConfig";
 import { UrlRewriteRule } from "../../private/model/UrlRewriteRule";
 import { AccountIdUtils } from "../../private/AccountIdUtils";
+import { DomainUtils } from "../../private/DomainUtils";
 
 export type { AuthSwConfigEntryDto } from "../../private/dtos/AuthSwConfigEntryDto";
 export type { AuthSwHeaderDto } from "../../private/dtos/AuthSwHeaderDto";
@@ -294,15 +295,14 @@ class AuthManagerImpl implements AuthManagerInterface {
       ) {
         return [];
       }
-      return [
-        {
-          expires: state.expiresAt,
-          headers: [{ key: "Authorization", value: `Bearer ${state.jwt}` }],
-          requestUrlPrefixes: state.config.requestUrlPrefixes,
-          sourceUrlPrefixes: state.config.sourceUrlPrefixes,
-          urlPrefix: `${this.getConfigCdnUrl(session.params, state.config)}/${state.config.accountId}/`
-        }
-      ];
+      const { expiresAt: expires, jwt } = state;
+      return this.getWorkerUrlPrefixes(session.params, state.config).map((urlPrefix): AuthSwConfigDto[number] => ({
+        expires,
+        headers: [{ key: "Authorization", value: `Bearer ${jwt}` }],
+        requestUrlPrefixes: state.config.requestUrlPrefixes,
+        sourceUrlPrefixes: state.config.sourceUrlPrefixes,
+        urlPrefix
+      }));
     });
     await this.sendServiceWorkerConfig(
       session,
@@ -346,6 +346,7 @@ class AuthManagerImpl implements AuthManagerInterface {
         ? config
         : {
             ...config,
+            domains: Array.isArray(config.domains) ? [...config.domains] : config.domains,
             requestUrlPrefixes: Array.isArray(config.requestUrlPrefixes)
               ? [...config.requestUrlPrefixes]
               : config.requestUrlPrefixes,
@@ -415,6 +416,16 @@ class AuthManagerImpl implements AuthManagerInterface {
       }
       this.validateUrlPrefixes(config.sourceUrlPrefixes, "sourceUrlPrefixes");
       this.validateUrlPrefixes(config.requestUrlPrefixes, "requestUrlPrefixes");
+      if (config.domains !== undefined) {
+        if (!Array.isArray(config.domains) || !config.domains.every(domain => DomainUtils.isValid(domain))) {
+          throw new Error("The 'domains' field must be an array of hostnames, without 'https://', a port, or a path.");
+        }
+        if (config.domains.length > 0 && !this.isServiceWorkerEnabled(config)) {
+          throw new Error(
+            "The 'domains' field requires service-worker authentication: File CDN domains do not accept cookies."
+          );
+        }
+      }
 
       const isManual = typeof config.getAuthorizationToken === "function";
       const isAutomatic = typeof config.authUrl === "string" && typeof config.authHeaders === "function";
@@ -435,11 +446,12 @@ class AuthManagerImpl implements AuthManagerInterface {
       }
 
       if (this.isServiceWorkerEnabled(config)) {
-        const prefix = `${this.getConfigCdnUrl(params, config)}/${config.accountId}/`;
-        if (workerConfigsByPrefix.has(prefix)) {
-          throw new Error(`Multiple service-worker auth configurations target the same URL prefix: '${prefix}'.`);
+        for (const prefix of this.getWorkerUrlPrefixes(params, config)) {
+          if (workerConfigsByPrefix.has(prefix)) {
+            throw new Error(`Multiple service-worker auth configurations target the same URL prefix: '${prefix}'.`);
+          }
+          workerConfigsByPrefix.set(prefix, config);
         }
-        workerConfigsByPrefix.set(prefix, config);
       }
     }
 
@@ -464,6 +476,17 @@ class AuthManagerImpl implements AuthManagerInterface {
         throw new Error("This auth session requires service workers, but this browser does not support them.");
       }
     }
+  }
+
+  /**
+   * The URL prefixes the service worker authenticates for a configuration: the account's path on the CDN URL, then each
+   * of its File CDN domains, whose URLs carry no account ID.
+   */
+  private getWorkerUrlPrefixes(params: BeginAuthSessionParams, config: AuthSessionConfig): string[] {
+    return [
+      `${this.getConfigCdnUrl(params, config)}/${config.accountId}/`,
+      ...(config.domains ?? []).map(domain => `https://${domain.toLowerCase()}/`)
+    ];
   }
 
   private validateUrlPrefixes(prefixes: string[] | undefined, fieldName: string): void {

@@ -11,6 +11,7 @@ import { BytescaleApiClientConfigUtils, encodeBytescaleQuerystringKVP } from "./
 import { isDefinedEntry } from "../../private/TypeUtils";
 import { FilePathUtils } from "../../private/FilePathUtils";
 import { AccountIdUtils } from "../../private/AccountIdUtils";
+import { DomainUtils } from "../../private/DomainUtils";
 
 export class UrlBuilder {
   /**
@@ -31,6 +32,10 @@ export class UrlBuilder {
    * Example 4) Getting a publicly-accessible image URL, resized using a transformation preset called "thumbnail" that was created manually in the Bytescale Dashboard:
    *
    *   new UrlBuilder().url({ accountId: "1234abc", filePath: "/example.jpg", options: { transformation: { type: "preset", preset: "thumbnail" } } })
+   *
+   * Example 5) Getting a URL on one of your account's File CDN domains (provide 'domain' instead of 'accountId'):
+   *
+   *   UrlBuilder.url({ domain: "files.example.com", filePath: "/example.jpg" })
    */
   static url(params: UrlBuilderParams): string {
     return params.options?.transformation === undefined
@@ -58,9 +63,18 @@ export class UrlBuilder {
   }
 
   private static getBaseUrl(params: UrlBuilderParams, deliveryMethod: string): string {
-    const { accountId, filePath } = params;
-    if (!AccountIdUtils.isValid(accountId)) {
+    const { accountId, domain, filePath } = params;
+    if (accountId !== undefined && domain !== undefined) {
+      throw new Error("Provide either the 'accountId' parameter or the 'domain' parameter, not both.");
+    }
+    if (domain === undefined && !AccountIdUtils.isValid(accountId)) {
       throw new Error("The 'accountId' parameter must be a valid Bytescale account ID.");
+    }
+    if (domain !== undefined && !DomainUtils.isValid(domain)) {
+      throw new Error("The 'domain' parameter must be a hostname, without 'https://', a port, or a path.");
+    }
+    if (domain !== undefined && params.options?.cdnUrl !== undefined) {
+      throw new Error("The 'cdnUrl' option cannot be combined with the 'domain' parameter.");
     }
     if (typeof filePath !== "string" || !filePath.startsWith("/")) {
       throw new Error("The 'filePath' parameter must begin with a '/' character.");
@@ -78,8 +92,12 @@ export class UrlBuilder {
       throw new Error("The transformation must be a valid Bytescale delivery method or preset name.");
     }
 
-    const cdnUrl = params.options?.cdnUrl ?? BytescaleApiClientConfigUtils.defaultCdnUrl;
     const filePathEncoded = FilePathUtils.encodeFilePath(filePath);
+    if (domain !== undefined) {
+      // A File CDN domain belongs to one account, so its URLs carry no account ID.
+      return `https://${domain.toLowerCase()}/${deliveryMethod}${filePathEncoded}`;
+    }
+    const cdnUrl = params.options?.cdnUrl ?? BytescaleApiClientConfigUtils.defaultCdnUrl;
     return `${cdnUrl}/${accountId}/${deliveryMethod}${filePathEncoded}`;
   }
 

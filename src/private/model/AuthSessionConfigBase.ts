@@ -8,6 +8,13 @@ export interface AuthSessionConfigBase {
   /** Overrides `options.cdnUrl` for this configuration. Excludes the trailing "/". */
   cdnUrl?: string;
 
+  /**
+   * File CDN domains of this account, as shown in the Bytescale Dashboard, that service-worker authentication also
+   * covers: requests to "https://<domain>/" are authenticated as well as requests to the CDN URL.
+   * Hostnames only: no "https://", port, or path.
+   * Requires service-worker authentication: File CDN domains do not accept cookies.
+   */
+  domains?: string[];
   /** Enables CDN cookie authentication. Defaults to false. */
   enableCookieAuth?: boolean;
 

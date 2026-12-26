@@ -352,6 +352,103 @@ describe("AuthManager browser multi-configuration sessions", () => {
     ).toEqual([`${cookieCdnUrl}/api/v1/access_tokens/${accountA}?set-cookie=true`]);
   });
 
+  test("authenticates an account's File CDN domains with the service worker, fetching tokens from the CDN URL", async () => {
+    const fetchApi = createFetchApi();
+    await AuthManager.beginAuthSession({
+      authConfigs: async () => [
+        {
+          accountId: accountA,
+          authConfigId: undefined,
+          domains: ["files.example.com", "X46573235624278.Files.Example.Test"],
+          getAuthorizationToken: async () => jwtA
+        }
+      ],
+      options: { fetchApi },
+      serviceWorkerScript: "/auth-sw.js"
+    });
+
+    // File CDN domains serve no token API and accept no cookies.
+    expect(fetchUrls(fetchApi)).toEqual([`https://upcdn.io/api/v1/access_tokens/${accountA}?set-cookie=false`]);
+    const message = postMessage.mock.calls.at(-1)?.[0] as {
+      config: AuthSwConfigEntryDto[];
+      type: "SET_BYTESCALE_AUTH_CONFIG";
+    };
+    expect(message.config.map(entry => entry.urlPrefix)).toEqual([
+      `https://upcdn.io/${accountA}/`,
+      "https://files.example.com/",
+      "https://x46573235624278.files.example.test/"
+    ]);
+
+    const worker = new AuthServiceWorkerHarness();
+    await worker.dispatchMessage(message);
+    const onDomain = await worker.dispatchFetch("https://files.example.com/image/example.jpg?w=100");
+    expect(onDomain.outboundRequest?.headers.get("Authorization")).toBe(`Bearer ${jwtA}`);
+    const onBuiltIn = await worker.dispatchFetch(`https://upcdn.io/${accountA}/image/example.jpg`);
+    expect(onBuiltIn.outboundRequest?.headers.get("Authorization")).toBe(`Bearer ${jwtA}`);
+    const elsewhere = await worker.dispatchFetch("https://files.example.com.attacker.test/image/example.jpg");
+    expect(elsewhere.responded).toBe(false);
+  });
+
+  test.each([
+    { domains: ["https://files.example.com"], error: "must be an array of hostnames" },
+    { domains: ["files.example.com/photos"], error: "must be an array of hostnames" },
+    { domains: "files.example.com", error: "must be an array of hostnames" }
+  ])("rejects File CDN domains that are not hostnames: $domains", async ({ domains, error }) => {
+    await expect(
+      AuthManager.beginAuthSession({
+        authConfigs: async () => [
+          {
+            accountId: accountA,
+            authConfigId: undefined,
+            domains: domains as string[],
+            getAuthorizationToken: async () => jwtA
+          }
+        ],
+        options: { fetchApi: createFetchApi() },
+        serviceWorkerScript: "/auth-sw.js"
+      })
+    ).rejects.toThrow(error);
+  });
+
+  test("rejects File CDN domains on a cookie-only config, and a domain claimed by two configs", async () => {
+    await expect(
+      AuthManager.beginAuthSession({
+        authConfigs: async () => [
+          {
+            accountId: accountA,
+            authConfigId: undefined,
+            domains: ["files.example.com"],
+            enableCookieAuth: true,
+            enableServiceWorkerAuth: false,
+            getAuthorizationToken: async () => jwtA
+          }
+        ],
+        options: { fetchApi: createFetchApi() }
+      })
+    ).rejects.toThrow("do not accept cookies");
+
+    await expect(
+      AuthManager.beginAuthSession({
+        authConfigs: async () => [
+          {
+            accountId: accountA,
+            authConfigId: undefined,
+            domains: ["files.example.com"],
+            getAuthorizationToken: async () => jwtA
+          },
+          {
+            accountId: accountB,
+            authConfigId: "b",
+            domains: ["Files.Example.com"],
+            getAuthorizationToken: async () => jwtB
+          }
+        ],
+        options: { fetchApi: createFetchApi() },
+        serviceWorkerScript: "/auth-sw.js"
+      })
+    ).rejects.toThrow("target the same URL prefix: 'https://files.example.com/'");
+  });
+
   test("supports a manual cookie-only V2 config without a service worker", async () => {
     delete navigatorValue.serviceWorker;
     const fetchApi = createFetchApi();

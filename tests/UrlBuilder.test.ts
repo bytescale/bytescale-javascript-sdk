@@ -188,25 +188,70 @@ describe("UrlBuilder", () => {
     expect(actual).toEqual(expected);
   });
 
-  // In the future, after we release our new domain structure (byte.cm), we will offer these 2 params:
-  // - subdomain
-  // - domain
-  // If the user specifies either of these, we use the new syntax, which excludes the account ID prefix.
-  // We will also automatically use their default subdomain (which is a function of their account ID) if unspecified.
-  // This means customers on legacy custom CNAMEs are not (and will not) be supported by the UrlBuilder.
-  // test("custom CNAME", () => {
-  //   const actual = new UrlBuilder({ cdnUrl: "https://example.com" }).url({
-  //     accountId: "1234abc",
-  //     filePath: "/example.jpg",
-  //     options: {
-  //       transformation: "image",
-  //       transformationParams: {
-  //         w: 42,
-  //         h: 50
-  //       }
-  //     }
-  //   });
-  //   const expected = "https://example.com/1234abc/image/example.jpg?w=42&h=50";
-  //   expect(actual).toEqual(expected);
-  // });
+  describe("with a File CDN domain", () => {
+    test("builds a raw URL without the account ID", () => {
+      expect(UrlBuilder.url({ domain: "files.example.com", filePath: "/photos/cat 1.jpg" })).toEqual(
+        "https://files.example.com/raw/photos/cat%201.jpg"
+      );
+    });
+
+    test("builds a transformation URL without the account ID", () => {
+      expect(
+        UrlBuilder.url({
+          domain: "x46573235624278.files.example.com",
+          filePath: "/example.jpg",
+          options: { transformation: "image", transformationParams: { w: 42, h: 50 }, version: "2" }
+        })
+      ).toEqual("https://x46573235624278.files.example.com/image/example.jpg?w=42&h=50&version=2");
+    });
+
+    test("builds a preset URL without the account ID", () => {
+      expect(
+        UrlBuilder.url({
+          domain: "files.example.com",
+          filePath: "/example.jpg",
+          options: { transformation: "preset", transformationPreset: "thumbnail" }
+        })
+      ).toEqual("https://files.example.com/thumbnail/example.jpg");
+    });
+
+    test("lower-cases the domain", () => {
+      expect(UrlBuilder.url({ domain: "Files.Example.COM", filePath: "/a.jpg" })).toEqual(
+        "https://files.example.com/raw/a.jpg"
+      );
+    });
+
+    test.each([
+      "",
+      "localhost",
+      "https://files.example.com",
+      "files.example.com/",
+      "files.example.com/photos",
+      "files.example.com:8443",
+      "files.example.com.",
+      "-files.example.com",
+      "files..example.com",
+      "user@files.example.com",
+      "files.example.com?x=1"
+    ])("rejects %j, which is not a hostname", domain => {
+      expect(() => UrlBuilder.url({ domain, filePath: "/example.jpg" })).toThrow("must be a hostname");
+    });
+
+    test("rejects an account ID and a domain together", () => {
+      const params = { accountId: "1234abc", domain: "files.example.com", filePath: "/example.jpg" };
+      expect(() => UrlBuilder.url(params as unknown as Parameters<typeof UrlBuilder.url>[0])).toThrow("not both");
+    });
+
+    test("rejects a custom CDN URL with a domain", () => {
+      expect(() =>
+        UrlBuilder.url({ domain: "files.example.com", filePath: "/a.jpg", options: { cdnUrl: "https://cdn.test" } })
+      ).toThrow("cannot be combined");
+    });
+
+    test("still validates the file path", () => {
+      expect(() => UrlBuilder.url({ domain: "files.example.com", filePath: "/photos/.." })).toThrow(
+        "must not contain '.' or '..' segments"
+      );
+    });
+  });
 });
