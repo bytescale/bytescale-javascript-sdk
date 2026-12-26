@@ -7,12 +7,12 @@ export type ParameterGroup = Record<string, string | number | boolean | undefine
 
 export type KeyValuePair = [string, string];
 
-/**
- * Identify the account with either its account ID or one of its File CDN domains: provide exactly one.
- */
-export type UrlBuilderParams = UrlBuilderParamsForAccountId | UrlBuilderParamsForDomain;
+export interface UrlBuilderParams {
+  /**
+   * The seven-character Bytescale account ID that manages the file.
+   */
+  accountId: string;
 
-export interface UrlBuilderParamsBase {
   /**
    * The file to download.
    *
@@ -26,22 +26,10 @@ export interface UrlBuilderParamsBase {
   options?: UrlBuilderOptions;
 }
 
-export interface UrlBuilderParamsForAccountId extends UrlBuilderParamsBase {
-  /**
-   * The seven-character Bytescale account ID that manages the file.
-   *
-   * Builds a URL on the Bytescale CDN's built-in domain, with the account ID in the path:
-   *
-   *   https://upcdn.io/1234abc/raw/example.jpg
-   */
-  accountId: string;
-
-  domain?: undefined;
-}
-
-export interface UrlBuilderParamsForDomain extends UrlBuilderParamsBase {
-  accountId?: undefined;
-
+/**
+ * Parameters for building a URL on one of your account's File CDN domains, instead of by account ID.
+ */
+export interface UrlBuilderDomainParams {
   /**
    * One of your account's File CDN domains, as shown in the Bytescale Dashboard.
    *
@@ -54,6 +42,18 @@ export interface UrlBuilderParamsForDomain extends UrlBuilderParamsBase {
    * Cannot be combined with the "cdnUrl" option.
    */
   domain: string;
+
+  /**
+   * The file to download.
+   *
+   * Must begin with "/" and cannot contain "." or ".." path segments.
+   */
+  filePath: string;
+
+  /**
+   * Optional parameters to control how the URL is constructed.
+   */
+  options?: UrlBuilderOptions;
 }
 
 export type UrlBuilderOptions = UrlBuilderOptionsRaw | UrlBuilderTransformationOptions;

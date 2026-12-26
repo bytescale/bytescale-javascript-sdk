@@ -1,4 +1,4 @@
-import { UrlBuilder } from "../src/public/shared";
+import { UrlBuilder, UrlBuilderParams } from "../src/public/shared";
 
 describe("UrlBuilder", () => {
   test.each(["", "1234ab", "1234abcd", "1234ab0", "1234/bc"])("rejects invalid account ID %j", accountId => {
@@ -186,6 +186,20 @@ describe("UrlBuilder", () => {
     });
     const expected = "https://upcdn.io/1234abc/image/example.jpg?r=52";
     expect(actual).toEqual(expected);
+  });
+
+  test("keeps the parameter type of earlier releases usable as it was", () => {
+    // Each of these compiled against SDK 3.63.0, so each must still compile.
+    interface ParamsWithExtras extends UrlBuilderParams {
+      label: string;
+    }
+    const extended: ParamsWithExtras = { accountId: "1234abc", filePath: "/example.jpg", label: "x" };
+    const accountId: string = extended.accountId;
+    const build: (params: UrlBuilderParams) => string = params => UrlBuilder.url(params);
+    const requiredKeys: Array<keyof UrlBuilderParams> = ["accountId", "filePath", "options"];
+
+    expect(build(extended)).toEqual(`https://upcdn.io/${accountId}/raw/example.jpg`);
+    expect(requiredKeys).toHaveLength(3);
   });
 
   describe("with a File CDN domain", () => {

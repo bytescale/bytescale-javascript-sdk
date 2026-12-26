@@ -2,6 +2,7 @@ import {
   KeyValuePair,
   NonDeprecatedCommonQueryParams,
   UrlBuilderOptions,
+  UrlBuilderDomainParams,
   UrlBuilderOptionsTransformationOnly,
   UrlBuilderParams,
   UrlBuilderTransformationApiOptions,
@@ -37,19 +38,22 @@ export class UrlBuilder {
    *
    *   UrlBuilder.url({ domain: "files.example.com", filePath: "/example.jpg" })
    */
-  static url(params: UrlBuilderParams): string {
+  static url(params: UrlBuilderParams | UrlBuilderDomainParams): string {
     return params.options?.transformation === undefined
       ? this.raw(params)
       : this.transformation(params, params.options);
   }
 
-  private static raw(params: UrlBuilderParams): string {
+  private static raw(params: UrlBuilderParams | UrlBuilderDomainParams): string {
     const baseUrl = this.getBaseUrl(params, "raw");
     const commonParams = this.getCommonQueryParams(params.options ?? {});
     return this.addQueryParams(baseUrl, commonParams);
   }
 
-  private static transformation(params: UrlBuilderParams, trans: UrlBuilderTransformationOptions): string {
+  private static transformation(
+    params: UrlBuilderParams | UrlBuilderDomainParams,
+    trans: UrlBuilderTransformationOptions
+  ): string {
     const baseUrl = this.getBaseUrl(
       params,
       trans.transformation === "preset" ? trans.transformationPreset : trans.transformation
@@ -62,20 +66,35 @@ export class UrlBuilder {
     return this.addQueryParams(baseUrl, [...transParams, ...commonParams, ...transCommonParams]);
   }
 
-  private static getBaseUrl(params: UrlBuilderParams, deliveryMethod: string): string {
-    const { accountId, domain, filePath } = params;
+  /**
+   * Returns the part of the URL before the delivery method, excluding the trailing "/":
+   * "https://upcdn.io/1234abc" for an account ID, or "https://files.example.com" for a File CDN domain.
+   */
+  private static getUrlPrefix(params: UrlBuilderParams | UrlBuilderDomainParams): string {
+    // Read both identifiers whichever type the caller used, so that JavaScript callers who pass both are told.
+    const { accountId, domain }: Partial<UrlBuilderParams & UrlBuilderDomainParams> = params;
     if (accountId !== undefined && domain !== undefined) {
       throw new Error("Provide either the 'accountId' parameter or the 'domain' parameter, not both.");
     }
-    if (domain === undefined && !AccountIdUtils.isValid(accountId)) {
-      throw new Error("The 'accountId' parameter must be a valid Bytescale account ID.");
+    if (domain === undefined) {
+      if (!AccountIdUtils.isValid(accountId)) {
+        throw new Error("The 'accountId' parameter must be a valid Bytescale account ID.");
+      }
+      return `${params.options?.cdnUrl ?? BytescaleApiClientConfigUtils.defaultCdnUrl}/${accountId}`;
     }
-    if (domain !== undefined && !DomainUtils.isValid(domain)) {
+    if (!DomainUtils.isValid(domain)) {
       throw new Error("The 'domain' parameter must be a hostname, without 'https://', a port, or a path.");
     }
-    if (domain !== undefined && params.options?.cdnUrl !== undefined) {
+    if (params.options?.cdnUrl !== undefined) {
       throw new Error("The 'cdnUrl' option cannot be combined with the 'domain' parameter.");
     }
+    // A File CDN domain belongs to one account, so its URLs carry no account ID.
+    return `https://${domain.toLowerCase()}`;
+  }
+
+  private static getBaseUrl(params: UrlBuilderParams | UrlBuilderDomainParams, deliveryMethod: string): string {
+    const urlPrefix = this.getUrlPrefix(params);
+    const { filePath } = params;
     if (typeof filePath !== "string" || !filePath.startsWith("/")) {
       throw new Error("The 'filePath' parameter must begin with a '/' character.");
     }
@@ -93,12 +112,7 @@ export class UrlBuilder {
     }
 
     const filePathEncoded = FilePathUtils.encodeFilePath(filePath);
-    if (domain !== undefined) {
-      // A File CDN domain belongs to one account, so its URLs carry no account ID.
-      return `https://${domain.toLowerCase()}/${deliveryMethod}${filePathEncoded}`;
-    }
-    const cdnUrl = params.options?.cdnUrl ?? BytescaleApiClientConfigUtils.defaultCdnUrl;
-    return `${cdnUrl}/${accountId}/${deliveryMethod}${filePathEncoded}`;
+    return `${urlPrefix}/${deliveryMethod}${filePathEncoded}`;
   }
 
   private static getCommonTransformationQueryParams(trans: UrlBuilderTransformationOptions): KeyValuePair[] {
