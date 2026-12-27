@@ -212,11 +212,11 @@ describe("UrlBuilder", () => {
     test("builds a transformation URL without the account ID", () => {
       expect(
         UrlBuilder.url({
-          domain: "x46573235624278.files.example.com",
+          domain: "x41316232433364.files.example.com",
           filePath: "/example.jpg",
           options: { transformation: "image", transformationParams: { w: 42, h: 50 }, version: "2" }
         })
-      ).toEqual("https://x46573235624278.files.example.com/image/example.jpg?w=42&h=50&version=2");
+      ).toEqual("https://x41316232433364.files.example.com/image/example.jpg?w=42&h=50&version=2");
     });
 
     test("builds a preset URL without the account ID", () => {

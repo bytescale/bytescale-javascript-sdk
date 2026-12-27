@@ -359,7 +359,7 @@ describe("AuthManager browser multi-configuration sessions", () => {
         {
           accountId: accountA,
           authConfigId: undefined,
-          domains: ["files.example.com", "X46573235624278.Files.Example.Test"],
+          domains: ["files.example.com", "X41316232433364.Files.Example.Test"],
           getAuthorizationToken: async () => jwtA
         }
       ],
@@ -376,7 +376,7 @@ describe("AuthManager browser multi-configuration sessions", () => {
     expect(message.config.map(entry => entry.urlPrefix)).toEqual([
       `https://upcdn.io/${accountA}/`,
       "https://files.example.com/",
-      "https://x46573235624278.files.example.test/"
+      "https://x41316232433364.files.example.test/"
     ]);
 
     const worker = new AuthServiceWorkerHarness();
