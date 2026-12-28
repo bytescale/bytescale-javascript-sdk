@@ -44,7 +44,21 @@ export interface UrlBuilderDomainParams {
   domain: string;
 
   /**
-   * The file to download.
+   * The folder the domain is mapped to, as shown in the Bytescale Dashboard. Defaults to "/", your whole account.
+   *
+   * A domain that is mapped to a folder serves that folder's files, and its URLs are relative to the folder. The
+   * 'filePath' parameter is still the file's full path in your account:
+   *
+   *   UrlBuilder.url({ domain: "files.example.com", domainFolderPath: "/photos", filePath: "/photos/example.jpg" })
+   *
+   *   https://files.example.com/raw/example.jpg
+   *
+   * Must begin with "/" and cannot contain "." or ".." path segments. The 'filePath' parameter must be inside it.
+   */
+  domainFolderPath?: string;
+
+  /**
+   * The file to download: its full path in your account, whichever folder the domain is mapped to.
    *
    * Must begin with "/" and cannot contain "." or ".." path segments.
    */

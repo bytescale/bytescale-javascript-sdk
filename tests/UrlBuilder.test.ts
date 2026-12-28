@@ -267,5 +267,55 @@ describe("UrlBuilder", () => {
         "must not contain '.' or '..' segments"
       );
     });
+
+    describe("that is mapped to a folder", () => {
+      const domain = "files.example.com";
+
+      test("builds a URL relative to the folder", () => {
+        expect(
+          UrlBuilder.url({ domain, domainFolderPath: "/my photos", filePath: "/my photos/2026/cat 1.jpg" })
+        ).toEqual("https://files.example.com/raw/2026/cat%201.jpg");
+        expect(
+          UrlBuilder.url({
+            domain,
+            domainFolderPath: "/photos/",
+            filePath: "/photos/cat.jpg",
+            options: { transformation: "image", transformationParams: { w: 42 } }
+          })
+        ).toEqual("https://files.example.com/image/cat.jpg?w=42");
+      });
+
+      test.each(["/", "//"])("keeps the whole path for the folder %j, which is the whole account", domainFolderPath => {
+        expect(UrlBuilder.url({ domain, domainFolderPath, filePath: "/photos/cat.jpg" })).toEqual(
+          "https://files.example.com/raw/photos/cat.jpg"
+        );
+      });
+
+      test.each([
+        ["/photos", "/videos/cat.mp4"],
+        ["/photos", "/photos-old/cat.jpg"],
+        ["/photos/cat.jpg", "/photos/cat.jpg"],
+        ["/photos/2026", "/photos/cat.jpg"]
+      ])("rejects the folder %j for the file %j, which is outside it", (domainFolderPath, filePath) => {
+        expect(() => UrlBuilder.url({ domain, domainFolderPath, filePath })).toThrow("must be inside the folder");
+      });
+
+      test.each([
+        ["photos", "must begin with a '/' character"],
+        ["", "must begin with a '/' character"],
+        ["/photos/../videos", "must not contain empty, '.' or '..' segments"],
+        ["/photos/./2026", "must not contain empty, '.' or '..' segments"],
+        ["/photos//2026", "must not contain empty, '.' or '..' segments"]
+      ])("rejects the folder %j", (domainFolderPath, message) => {
+        expect(() => UrlBuilder.url({ domain, domainFolderPath, filePath: "/photos/cat.jpg" })).toThrow(message);
+      });
+
+      test("rejects a folder with an account ID", () => {
+        const params = { accountId: "1234abc", domainFolderPath: "/photos", filePath: "/photos/cat.jpg" };
+        expect(() => UrlBuilder.url(params as unknown as Parameters<typeof UrlBuilder.url>[0])).toThrow(
+          "can only be used with the 'domain' parameter"
+        );
+      });
+    });
   });
 });

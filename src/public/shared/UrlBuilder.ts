@@ -37,6 +37,10 @@ export class UrlBuilder {
    * Example 5) Getting a URL on one of your account's File CDN domains (provide 'domain' instead of 'accountId'):
    *
    *   UrlBuilder.url({ domain: "files.example.com", filePath: "/example.jpg" })
+   *
+   * Example 6) Getting a URL on a File CDN domain that is mapped to a folder (also provide 'domainFolderPath'):
+   *
+   *   UrlBuilder.url({ domain: "files.example.com", domainFolderPath: "/photos", filePath: "/photos/example.jpg" })
    */
   static url(params: UrlBuilderParams | UrlBuilderDomainParams): string {
     return params.options?.transformation === undefined
@@ -111,8 +115,40 @@ export class UrlBuilder {
       throw new Error("The transformation must be a valid Bytescale delivery method or preset name.");
     }
 
-    const filePathEncoded = FilePathUtils.encodeFilePath(filePath);
+    const filePathEncoded = FilePathUtils.encodeFilePath(this.getFilePathOnDomain(params, filePath));
     return `${urlPrefix}/${deliveryMethod}${filePathEncoded}`;
+  }
+
+  /**
+   * Returns the file's path as it appears in the URL: relative to the folder the domain is mapped to.
+   */
+  private static getFilePathOnDomain(params: UrlBuilderParams | UrlBuilderDomainParams, filePath: string): string {
+    const { accountId, domainFolderPath }: Partial<UrlBuilderParams & UrlBuilderDomainParams> = params;
+    if (domainFolderPath === undefined) {
+      return filePath;
+    }
+    if (accountId !== undefined) {
+      throw new Error("The 'domainFolderPath' parameter can only be used with the 'domain' parameter.");
+    }
+    if (typeof domainFolderPath !== "string" || !domainFolderPath.startsWith("/")) {
+      throw new Error("The 'domainFolderPath' parameter must begin with a '/' character.");
+    }
+    const folder = domainFolderPath.replace(/\/+$/, "");
+    if (folder === "") {
+      return filePath;
+    }
+    if (
+      folder
+        .substring(1)
+        .split("/")
+        .some(segment => segment === "" || segment === "." || segment === "..")
+    ) {
+      throw new Error("The 'domainFolderPath' parameter must not contain empty, '.' or '..' segments.");
+    }
+    if (!filePath.startsWith(`${folder}/`)) {
+      throw new Error("The 'filePath' parameter must be inside the folder given by the 'domainFolderPath' parameter.");
+    }
+    return filePath.substring(folder.length);
   }
 
   private static getCommonTransformationQueryParams(trans: UrlBuilderTransformationOptions): KeyValuePair[] {
