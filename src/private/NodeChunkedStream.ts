@@ -21,6 +21,7 @@ export class NodeChunkedStream {
   private isSourceFullyConsumed = false; // true if the source stream indicates it has finished.
   private isFinishedConsuming = false; // true if _we_ indicate we have finished reading all we want from the stream.
   private resolver: (() => void) | undefined = undefined;
+  private failure: { error: any } | undefined; // set if the source stream errors, or ends before the consumer has received all its bytes.
 
   constructor(private readonly source: NodeJS.ReadableStream) {}
 
@@ -37,6 +38,15 @@ export class NodeChunkedStream {
   }
 
   /**
+   * Throws the error that broke the source stream, if there was one.
+   */
+  assertNotFailed(): void {
+    if (this.failure !== undefined) {
+      throw this.failure.error;
+    }
+  }
+
+  /**
    * Promise resolves when the entire stream has finished processing, or an error occurs.
    * You must call 'take' a sufficient number of times after calling this method in order for this promise to resolve.
    */
@@ -46,10 +56,15 @@ export class NodeChunkedStream {
 
       const onError = (error: any): void => {
         removeListeners();
+        this.fail(error);
         reject(error);
       };
       const onEnd = (): void => {
         this.isSourceFullyConsumed = true;
+        if (this.consumer !== undefined) {
+          onError(this.makeStreamTooShortError());
+          return;
+        }
         removeListeners();
         resolve();
       };
@@ -90,8 +105,7 @@ export class NodeChunkedStream {
             this.source.pause();
           }
         } catch (e) {
-          removeListeners();
-          reject(e);
+          onError(e);
         }
       };
 
@@ -113,6 +127,8 @@ export class NodeChunkedStream {
    * Only call 'take' after the previously returned stream has been fully consumed.
    */
   take(bytes: number): NodeJS.ReadableStream {
+    this.assertNotFailed();
+
     if (this.consumer !== undefined) {
       throw new Error("The stream from the previous 'take' call must be fully consumed before calling 'take' again.");
     }
@@ -132,9 +148,7 @@ export class NodeChunkedStream {
 
     if (bytesToConsumeFromStream > 0) {
       if (this.isSourceFullyConsumed) {
-        throw new Error(
-          `Stream finished processing earlier than expected. The "size" parameter is likely larger than the stream's actual contents.`
-        );
+        throw this.makeStreamTooShortError();
       }
 
       this.consumer = {
@@ -147,6 +161,21 @@ export class NodeChunkedStream {
     }
 
     return readable;
+  }
+
+  /**
+   * Passes the error to the current consumer, which would otherwise wait forever for its remaining bytes.
+   */
+  private fail(error: any): void {
+    this.failure = { error };
+    this.consumer?.stream.destroy(error);
+    this.consumer = undefined;
+  }
+
+  private makeStreamTooShortError(): Error {
+    return new Error(
+      `Stream finished processing earlier than expected. The "size" parameter is likely larger than the stream's actual contents.`
+    );
   }
 
   private consumeFromBuffer(bytes: number): Buffer | undefined {

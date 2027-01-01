@@ -10,6 +10,7 @@ import { StreamUtils } from "../../private/StreamUtils";
 import { BlobLike, UploadManagerParams, UploadSource } from "../shared/CommonTypes";
 import { UploadManagerFetchUtils } from "../../private/UploadManagerFetchUtils";
 import { ProgressStream } from "./ProgressStream";
+import { pipeline } from "stream";
 
 type UploadManagerNodeInit =
   | undefined
@@ -79,6 +80,11 @@ export class UploadManager extends UploadManagerBase<UploadSourceProcessedNode, 
 
     const chunkedStream = source.value;
     const chunkedStreamPromise = chunkedStream.runChunkPipeline();
+
+    // The source stream can fail while a part is being uploaded, which is before 'postUpload' awaits this promise. The part
+    // fails with the same error, so this only prevents an unhandled rejection (which would exit the Node.js process).
+    chunkedStreamPromise.catch(() => {});
+
     return { chunkedStreamPromise, chunkedStream };
   }
 
@@ -102,15 +108,24 @@ export class UploadManager extends UploadManagerBase<UploadSourceProcessedNode, 
   ): Promise<{ etag: string | undefined; status: number }> {
     const inputStream = await this.sliceDataForRequest(source, part);
     const progressStream = new ProgressStream({ onProgress });
-    inputStream.pipe(progressStream);
 
-    return await UploadManagerFetchUtils.doPutUploadPart(
-      this.config,
-      part,
-      this.coerceRequestBody(progressStream),
-      contentLength,
-      addCancellationHandler
-    );
+    // Unlike '.pipe', this forwards errors from 'inputStream', which then fail the request below.
+    pipeline(inputStream, progressStream, () => {});
+
+    try {
+      return await UploadManagerFetchUtils.doPutUploadPart(
+        this.config,
+        part,
+        this.coerceRequestBody(progressStream),
+        contentLength,
+        addCancellationHandler
+      );
+    } catch (e) {
+      if (source.type === "Stream") {
+        source.value.assertNotFailed(); // Prefer the stream's own error to the "fetch failed" error it causes.
+      }
+      throw e;
+    }
   }
 
   private coerceRequestBody(data: NodeJS.ReadableStream): BodyInit {
